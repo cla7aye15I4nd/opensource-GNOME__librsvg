@@ -71,15 +71,15 @@ impl Attributes {
         n_attributes: usize,
         attrs: *const *const libc::c_char,
     ) -> Result<Attributes, LoadingError> {
-        let mut array = Vec::with_capacity(n_attributes);
-        let mut id_idx = None;
-        let mut class_idx = None;
-
         if n_attributes > limits::MAX_LOADED_ATTRIBUTES {
             return Err(LoadingError::LimitExceeded(
                 ImplementationLimit::TooManyAttributes,
             ));
         }
+
+        let mut array = Vec::with_capacity(n_attributes);
+        let mut id_idx = None;
+        let mut class_idx = None;
 
         if n_attributes > 0 && !attrs.is_null() {
             for attr in slice::from_raw_parts(attrs, n_attributes * 5)
