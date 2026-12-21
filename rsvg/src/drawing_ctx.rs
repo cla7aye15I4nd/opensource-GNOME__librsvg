@@ -414,9 +414,11 @@ impl DrawingCtx {
     pub fn print_stack_depth(&self, place_name: &str) {
         let stack_variable: u8 = 42;
 
-        let current_stack_ptr = &stack_variable;
+        let current_stack_ptr: *const u8 = &stack_variable;
 
-        let stack_size = unsafe { self.stack_ptr.byte_offset_from(current_stack_ptr) };
+        // The two pointers point to different allocations (and self.stack_ptr is dangling),
+        // so byte_offset_from() would be undefined behavior here; just subtract the addresses.
+        let stack_size = self.stack_ptr.addr().wrapping_sub(current_stack_ptr.addr()) as isize;
         rsvg_log!(
             self.session,
             "{place_name}: recursion_depth={}, stack_depth={stack_size}",
