@@ -109,17 +109,7 @@ impl SystemLanguage {
     /// [`systemLanguage`]: https://www.w3.org/TR/SVG/struct.html#ConditionalProcessingSystemLanguageAttribute
     /// [BCP47]: http://www.ietf.org/rfc/bcp/bcp47.txt
     pub fn from_attribute(s: &str, session: &Session) -> SystemLanguage {
-        let attribute_tags = s
-            .split(',')
-            .map(str::trim)
-            .map(|s| {
-                LanguageTag::from_str(s).map_err(|e| {
-                    ValueErrorKind::parse_error(&format!("invalid language tag \"{s}\": {e}"))
-                })
-            })
-            .collect::<Result<Vec<LanguageTag>, _>>();
-
-        match attribute_tags {
+        match parse_language_tags(s) {
             Ok(tags) => SystemLanguage::Valid(LanguageTags::from(tags)),
 
             Err(e) => {
@@ -140,6 +130,39 @@ impl SystemLanguage {
             SystemLanguage::Invalid => false,
         }
     }
+}
+
+/// Maximum number of different language tags in a `systemLanguage` attribute.
+///
+/// Each element's list of tags is kept in memory and is compared against the user's
+/// languages every time the element is evaluated for conditional processing, so
+/// we don't accept arbitrarily long lists.
+const MAX_SYSTEM_LANGUAGE_TAGS: usize = 64;
+
+/// Parses the comma-separated list of language tags in a `systemLanguage` attribute,
+/// ignoring duplicate tags.
+fn parse_language_tags(s: &str) -> Result<Vec<LanguageTag>, ValueErrorKind> {
+    let mut tags: Vec<LanguageTag> = Vec::new();
+
+    for s in s.split(',').map(str::trim) {
+        let tag = LanguageTag::from_str(s).map_err(|e| {
+            ValueErrorKind::parse_error(&format!("invalid language tag \"{s}\": {e}"))
+        })?;
+
+        if tags.contains(&tag) {
+            continue;
+        }
+
+        if tags.len() == MAX_SYSTEM_LANGUAGE_TAGS {
+            return Err(ValueErrorKind::parse_error(&format!(
+                "more than {MAX_SYSTEM_LANGUAGE_TAGS} different language tags"
+            )));
+        }
+
+        tags.push(tag);
+    }
+
+    Ok(tags)
 }
 
 #[cfg(test)]
@@ -217,5 +240,30 @@ mod tests {
         assert!(SystemLanguage::from_attribute("de-LU", &session).eval(&user_language, &session));
 
         assert!(SystemLanguage::from_attribute("fr, de", &session).eval(&user_language, &session));
+    }
+
+    #[test]
+    fn system_language_limits_the_number_of_tags() {
+        let session = Session::new_for_test_suite();
+
+        let locale = Locale::new("de").unwrap();
+        let user_language = UserLanguage::LanguageTags(LanguageTags::from_locale(&locale).unwrap());
+
+        let duplicates = format!("{}de", "fr,".repeat(10_000));
+        assert!(
+            SystemLanguage::from_attribute(&duplicates, &session).eval(&user_language, &session)
+        );
+
+        let tags: Vec<String> = (0..MAX_SYSTEM_LANGUAGE_TAGS)
+            .map(|i| format!("x-{i}"))
+            .collect();
+        let max = format!("{},de", tags[1..].join(","));
+        assert!(SystemLanguage::from_attribute(&max, &session).eval(&user_language, &session));
+
+        let too_many = format!("{},de", tags.join(","));
+        assert!(matches!(
+            SystemLanguage::from_attribute(&too_many, &session),
+            SystemLanguage::Invalid
+        ));
     }
 }
