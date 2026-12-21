@@ -49,6 +49,15 @@ pub const MAX_LOADED_ATTRIBUTES: usize = u16::MAX as usize;
 /// themselves.
 pub const MAX_FILE_LOADING_DEPTH: usize = 20;
 
+/// Maximum level of nesting for parenthesized selectors in a CSS rule.
+///
+/// The `selectors` crate parses nested selectors like `:not(:not(...))` recursively,
+/// so a deeply nested selector in a stylesheet could cause stack exhaustion.
+/// Real-world selectors nest only a few levels deep.
+///
+/// See bug #1248.
+pub const MAX_SELECTOR_NESTING_DEPTH: usize = 32;
+
 /// Maximum level of nesting for layers during rendering.
 ///
 /// This is a mitigation for malicious SVGs which try to have layers that are nested

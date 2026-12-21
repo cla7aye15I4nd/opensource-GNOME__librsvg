@@ -99,6 +99,7 @@ use crate::document::LoadingDepthLimiter;
 use crate::element::Element;
 use crate::error::*;
 use crate::io;
+use crate::limits;
 use crate::node::{Node, NodeBorrow, NodeCascade};
 use crate::properties::{ComputedValues, ParseAs, ParsedProperty, parse_value};
 use crate::rsvg_log;
@@ -299,6 +300,44 @@ impl<'i> selectors::Parser<'i> for RuleParser {
     }
 }
 
+/// Returns the maximum nesting depth of parentheses in `s`, ignoring the ones
+/// inside CSS strings and comments, or escaped with a backslash.
+fn parenthesis_nesting_depth(s: &str) -> usize {
+    let mut bytes = s.as_bytes().iter();
+    let mut depth = 0usize;
+    let mut max_depth = 0usize;
+    let mut quote = None;
+
+    while let Some(&b) = bytes.next() {
+        match (quote, b) {
+            (_, b'\\') => {
+                bytes.next();
+            }
+            (Some(q), _) if b == q => quote = None,
+            (Some(_), _) => (),
+            (None, b'"' | b'\'') => quote = Some(b),
+            (None, b'/') if bytes.as_slice().first() == Some(&b'*') => {
+                bytes.next();
+                let mut prev = 0;
+                for &c in bytes.by_ref() {
+                    if prev == b'*' && c == b'/' {
+                        break;
+                    }
+                    prev = c;
+                }
+            }
+            (None, b'(') => {
+                depth += 1;
+                max_depth = max_depth.max(depth);
+            }
+            (None, b')') => depth = depth.saturating_sub(1),
+            _ => (),
+        }
+    }
+
+    max_depth
+}
+
 // `cssparser::StyleSheetParser` is a struct which requires that we provide a type that
 // implements `cssparser::QualifiedRuleParser` and `cssparser::AtRuleParser`.
 //
@@ -327,6 +366,19 @@ impl<'i> QualifiedRuleParser<'i> for RuleParser {
         &mut self,
         input: &mut Parser<'i, 't>,
     ) -> Result<Self::Prelude, cssparser::ParseError<'i, Self::Error>> {
+        // The selectors crate parses nested selectors like `:not(:not(...))` recursively,
+        // so reject deeply nested ones before handing them to it.  Skipping over the
+        // prelude's tokens does not recurse.
+        let start = input.state();
+        while input.next_including_whitespace_and_comments().is_ok() {}
+        let prelude = input.slice_from(start.position());
+        input.reset(&start);
+
+        if parenthesis_nesting_depth(prelude) > limits::MAX_SELECTOR_NESTING_DEPTH {
+            return Err(input
+                .new_custom_error(ValueErrorKind::parse_error("selector is nested too deeply")));
+        }
+
         SelectorList::parse(self, input, ParseRelative::No).map_err(|e| ParseError {
             kind: cssparser::ParseErrorKind::Custom(ValueErrorKind::parse_error(
                 "Could not parse selector",
@@ -1222,5 +1274,47 @@ mod tests {
 
         assert!(d.is_empty());
         assert!(!a.is_empty());
+    }
+
+    fn stylesheet_from_data(css: &str) -> Stylesheet {
+        Stylesheet::from_data(
+            css,
+            &UrlResolver::new(None),
+            Origin::Author,
+            LoadingDepthLimiter::new(),
+            Session::new_for_test_suite(),
+        )
+        .unwrap()
+    }
+
+    fn nested_selector(pseudo_class: &str, depth: usize) -> String {
+        format!(
+            "{}rect{} {{ fill: green; }}",
+            format!(":{pseudo_class}(").repeat(depth),
+            ")".repeat(depth)
+        )
+    }
+
+    #[test]
+    fn computes_parenthesis_nesting_depth() {
+        assert_eq!(parenthesis_nesting_depth("rect"), 0);
+        assert_eq!(parenthesis_nesting_depth(":not(:not(rect)), :not(a)"), 2);
+        assert_eq!(parenthesis_nesting_depth("a) :not(b)"), 1);
+        assert_eq!(parenthesis_nesting_depth(r#"[title="(("] :not(a)"#), 1);
+        assert_eq!(parenthesis_nesting_depth("[title='(\\'(('] :not(a)"), 1);
+        assert_eq!(parenthesis_nesting_depth("/* (( */ :not(a)"), 1);
+        assert_eq!(parenthesis_nesting_depth("#a\\(b :not(a)"), 1);
+    }
+
+    // https://gitlab.gnome.org/GNOME/librsvg/-/issues/1248
+    #[test]
+    fn deeply_nested_selectors_are_rejected() {
+        for pseudo_class in ["not", "host"] {
+            let shallow = stylesheet_from_data(&nested_selector(pseudo_class, 10));
+            let deep = stylesheet_from_data(&nested_selector(pseudo_class, 50_000));
+
+            assert_eq!(shallow.qualified_rules.len(), 1, "{pseudo_class}");
+            assert_eq!(deep.qualified_rules.len(), 0, "{pseudo_class}");
+        }
     }
 }
