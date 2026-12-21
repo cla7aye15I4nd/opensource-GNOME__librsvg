@@ -259,3 +259,31 @@ fn cancellation_works() {
         .compare(&output_surf)
         .evaluate(&output_surf, "cancellation_works");
 }
+
+#[test]
+fn degenerate_device_scale_does_not_panic() {
+    // Elements with opacity need a temporary surface, whose scale is derived from
+    // the caller's transform.  With these invertible matrices one scale factor is 0.
+    let svg = load_svg(
+        br#"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">
+  <rect x="10" y="10" width="30" height="30" opacity="0.5"/>
+</svg>
+"#,
+    )
+    .unwrap();
+
+    for matrix in [
+        cairo::Matrix::new(1.0, 1.0, -1.0, 1.0, 50.0, 0.0),
+        cairo::Matrix::new(1.0, 0.0, -1.0, 1.0, 50.0, 0.0),
+    ] {
+        let output = cairo::ImageSurface::create(cairo::Format::ARgb32, 100, 100).unwrap();
+        let cr = cairo::Context::new(&output).unwrap();
+        cr.transform(matrix);
+
+        let viewport = cairo::Rectangle::new(0.0, 0.0, 50.0, 50.0);
+        CairoRenderer::new(&svg)
+            .render_document(&cr, &viewport)
+            .unwrap();
+    }
+}

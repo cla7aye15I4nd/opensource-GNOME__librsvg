@@ -456,7 +456,7 @@ impl DrawingCtx {
                 *viewport.transform,
                 *self.initial_viewport.transform,
                 self.cr_stack.borrow().len(),
-            );
+            )?;
 
             Ok(ValidTransform::try_from(affines.for_temporary_surface)?)
         } else {
@@ -902,7 +902,7 @@ impl DrawingCtx {
                         *viewport.transform,
                         *self.initial_viewport.transform,
                         self.cr_stack.borrow().len(),
-                    ));
+                    )?);
 
                     // Create temporary surface and its cr
 
@@ -1821,7 +1821,7 @@ impl DrawingCtx {
                     Transform::from(draw.matrix()),
                     *self.initial_viewport.transform,
                     depth,
-                );
+                )?;
 
                 cr.set_matrix(ValidTransform::try_from(affines.for_snapshot)?.into());
                 cr.set_source_surface(draw.target(), 0.0, 0.0)?;
@@ -2245,10 +2245,14 @@ struct CompositingAffines {
 }
 
 impl CompositingAffines {
-    fn new(current: Transform, initial: Transform, cr_stack_depth: usize) -> CompositingAffines {
+    fn new(
+        current: Transform,
+        initial: Transform,
+        cr_stack_depth: usize,
+    ) -> Result<CompositingAffines, InvalidTransform> {
         let is_topmost_temporary_surface = cr_stack_depth == 0;
 
-        let initial_inverse = initial.invert().unwrap();
+        let initial_inverse = initial.invert().ok_or(InvalidTransform)?;
 
         let outside_temporary_surface = if is_topmost_temporary_surface {
             current
@@ -2257,6 +2261,11 @@ impl CompositingAffines {
         };
 
         let (scale_x, scale_y) = initial.transform_distance(1.0, 1.0);
+        if is_topmost_temporary_surface
+            && (!scale_x.is_finite() || !scale_y.is_finite() || scale_x == 0.0 || scale_y == 0.0)
+        {
+            return Err(InvalidTransform);
+        }
 
         let for_temporary_surface = if is_topmost_temporary_surface {
             current
@@ -2272,15 +2281,15 @@ impl CompositingAffines {
             Transform::identity()
         };
 
-        let for_snapshot = compositing.invert().unwrap();
+        let for_snapshot = compositing.invert().ok_or(InvalidTransform)?;
 
-        CompositingAffines {
+        Ok(CompositingAffines {
             outside_temporary_surface,
             initial,
             for_temporary_surface,
             compositing,
             for_snapshot,
-        }
+        })
     }
 }
 
