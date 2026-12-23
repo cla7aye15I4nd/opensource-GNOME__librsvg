@@ -539,6 +539,12 @@ pub enum ImplementationLimit {
     /// CSS includes, etc., and also to deal with files that recursively reference
     /// themselves.
     MaximumFileNestingDepthExceeded,
+
+    /// Document exceeded the maximum nesting level of XML elements.
+    ///
+    /// Librsvg has a hard limit on the depth of the tree of elements, including those
+    /// loaded through XInclude, to avoid stack exhaustion.
+    MaximumElementNestingDepthExceeded,
 }
 
 impl error::Error for LoadingError {}
@@ -616,6 +622,12 @@ impl fmt::Display for ImplementationLimit {
                 f,
                 "maximum depth of {} nested files exceeded when loading",
                 limits::MAX_FILE_LOADING_DEPTH,
+            ),
+
+            ImplementationLimit::MaximumElementNestingDepthExceeded => write!(
+                f,
+                "maximum depth of {} nested XML elements has been exceeded",
+                limits::MAX_ELEMENT_NESTING_DEPTH,
             ),
         }
     }

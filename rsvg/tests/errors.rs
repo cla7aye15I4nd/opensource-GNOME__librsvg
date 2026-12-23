@@ -56,3 +56,34 @@ fn instancing_limit1() {
 fn instancing_limit2() {
     rendering_instancing_limit("tests/fixtures/errors/bug515-pattern-billion-laughs.svg");
 }
+
+fn load(svg: &str) -> Result<rsvg::SvgHandle, LoadingError> {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(svg.as_bytes()));
+    Loader::new().read_stream(&stream, None::<&gio::File>, None::<&gio::Cancellable>)
+}
+
+// libxml2 limits the nesting depth for each file, but not across XInclude.
+#[test]
+fn xinclude_shares_element_nesting_limit() {
+    let mut content = String::from("<rect/>");
+
+    for _ in 0..5 {
+        let xml = format!(
+            "<g xmlns='http://www.w3.org/2000/svg' xmlns:xi='http://www.w3.org/2001/XInclude'>\
+             {}{content}{}</g>",
+            "<g>".repeat(240),
+            "</g>".repeat(240),
+        );
+        content = format!(
+            "<xi:include parse='xml' href='data:application/xml;base64,{}'/>",
+            glib::base64_encode(xml.as_bytes())
+        );
+    }
+
+    let svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' \
+         xmlns:xi='http://www.w3.org/2001/XInclude'>{content}</svg>"
+    );
+
+    assert!(load(&svg).is_err());
+}

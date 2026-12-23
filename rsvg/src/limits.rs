@@ -61,3 +61,10 @@ pub const MAX_LAYER_NESTING_DEPTH: u16 = 500;
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 pub const MAX_LAYER_NESTING_DEPTH: u16 = 50;
+
+/// Maximum level of nesting for XML elements.
+///
+/// Many operations on the tree of elements are recursive, so very deep trees could cause
+/// stack exhaustion.  By default libxml2 only allows 256 levels per file, but files loaded
+/// through XInclude add up.
+pub const MAX_ELEMENT_NESTING_DEPTH: usize = 1024;
