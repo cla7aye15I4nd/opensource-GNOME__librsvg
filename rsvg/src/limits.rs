@@ -61,3 +61,9 @@ pub const MAX_LAYER_NESTING_DEPTH: u16 = 500;
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 pub const MAX_LAYER_NESTING_DEPTH: u16 = 50;
+
+/// Maximum number of files that a stylesheet can load through `@import`.
+///
+/// This includes indirect imports.  The nesting depth is limited separately, but a file that
+/// imports the next one twice doubles the number of loaded files at each level.
+pub const MAX_CSS_IMPORTS: usize = 1000;

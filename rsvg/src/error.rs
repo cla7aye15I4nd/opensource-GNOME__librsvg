@@ -539,6 +539,9 @@ pub enum ImplementationLimit {
     /// CSS includes, etc., and also to deal with files that recursively reference
     /// themselves.
     MaximumFileNestingDepthExceeded,
+
+    /// A stylesheet exceeded the maximum number of files loaded with `@import`.
+    TooManyCssImports,
 }
 
 impl error::Error for LoadingError {}
@@ -616,6 +619,12 @@ impl fmt::Display for ImplementationLimit {
                 f,
                 "maximum depth of {} nested files exceeded when loading",
                 limits::MAX_FILE_LOADING_DEPTH,
+            ),
+
+            ImplementationLimit::TooManyCssImports => write!(
+                f,
+                "cannot load more than {} files through CSS @import",
+                limits::MAX_CSS_IMPORTS,
             ),
         }
     }

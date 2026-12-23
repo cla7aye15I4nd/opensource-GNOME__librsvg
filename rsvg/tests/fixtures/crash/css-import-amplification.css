@@ -1,0 +1,4 @@
+/* Two imports per file mean 2^n files at nesting depth n */
+@import "css-import-amplification.css";
+@import "css-import-amplification.css";
+rect { fill: lime }

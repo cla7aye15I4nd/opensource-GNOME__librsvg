@@ -99,6 +99,7 @@ use crate::document::LoadingDepthLimiter;
 use crate::element::Element;
 use crate::error::*;
 use crate::io;
+use crate::limits;
 use crate::node::{Node, NodeBorrow, NodeCascade};
 use crate::properties::{ComputedValues, ParseAs, ParsedProperty, parse_value};
 use crate::rsvg_log;
@@ -859,6 +860,9 @@ pub enum Origin {
 pub struct Stylesheet {
     origin: Origin,
     qualified_rules: Vec<QualifiedRule>,
+
+    /// Number of files loaded so far, to limit the number of `@import` rules.
+    num_loaded_files: usize,
 }
 
 /// A match during the selector matching process
@@ -904,6 +908,7 @@ impl Stylesheet {
         Stylesheet {
             origin,
             qualified_rules: Vec::new(),
+            num_loaded_files: 0,
         }
     }
 
@@ -989,6 +994,14 @@ impl Stylesheet {
         load_limiter: LoadingDepthLimiter,
         session: Session,
     ) -> Result<(), LoadingError> {
+        if self.num_loaded_files > limits::MAX_CSS_IMPORTS {
+            return Err(LoadingError::LimitExceeded(
+                ImplementationLimit::TooManyCssImports,
+            ));
+        }
+
+        self.num_loaded_files += 1;
+
         load_limiter.increment()?;
 
         let res = io::acquire_data(aurl, None)
