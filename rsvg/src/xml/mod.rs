@@ -25,7 +25,7 @@ use crate::css::{Origin, Stylesheet};
 use crate::document::{Document, DocumentBuilder, LoadOptions, LoadingDepthLimiter};
 use crate::error::{ImplementationLimit, LoadingDepthError, LoadingError};
 use crate::io::{self, IoError};
-use crate::limits::MAX_LOADED_ELEMENTS;
+use crate::limits::{MAX_LOADED_ELEMENTS, MAX_LOADED_TEXT_BYTES};
 use crate::node::{Node, NodeBorrow};
 use crate::rsvg_log;
 use crate::session::Session;
@@ -98,6 +98,7 @@ macro_rules! xinclude_name {
 struct XmlStateInner {
     document_builder: DocumentBuilder,
     num_loaded_elements: usize,
+    num_loaded_text_bytes: usize,
     load_limiter: LoadingDepthLimiter,
     context_stack: Vec<Context>,
     current_node: Option<Node>,
@@ -141,6 +142,7 @@ impl XmlState {
             inner: RefCell::new(XmlStateInner {
                 document_builder,
                 num_loaded_elements: 0,
+                num_loaded_text_bytes: 0,
                 load_limiter,
                 context_stack: vec![Context::Start],
                 current_node: None,
@@ -172,6 +174,24 @@ impl XmlState {
         }
     }
 
+    /// Counts bytes of text or attribute values, and checks the limit on their number.
+    fn count_text_bytes(&self, len: usize) -> Result<(), ()> {
+        let num_bytes = {
+            let mut inner = self.inner.borrow_mut();
+            inner.num_loaded_text_bytes += len;
+            inner.num_loaded_text_bytes
+        };
+
+        if num_bytes > MAX_LOADED_TEXT_BYTES && !self.load_options.unlimited_size {
+            self.error(LoadingError::LimitExceeded(
+                ImplementationLimit::TooMuchLoadedText,
+            ));
+            Err(())
+        } else {
+            Ok(())
+        }
+    }
+
     pub fn start_element(&self, name: QualName, attrs: Attributes) -> Result<(), ()> {
         self.check_limits()?;
 
@@ -182,6 +202,7 @@ impl XmlState {
         }
 
         self.inner.borrow_mut().num_loaded_elements += 1;
+        self.count_text_bytes(attrs.iter().map(|(_, value)| value.len()).sum())?;
 
         let new_context = match context {
             Context::Start => self.element_creation_start_element(&name, attrs),
@@ -375,6 +396,10 @@ impl XmlState {
     }
 
     fn element_creation_characters(&self, text: &str) {
+        if self.count_text_bytes(text.len()).is_err() {
+            return;
+        }
+
         let mut inner = self.inner.borrow_mut();
 
         let mut parent = inner.current_node.clone().unwrap();

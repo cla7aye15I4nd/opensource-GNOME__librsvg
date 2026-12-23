@@ -56,3 +56,25 @@ fn instancing_limit1() {
 fn instancing_limit2() {
     rendering_instancing_limit("tests/fixtures/errors/bug515-pattern-billion-laughs.svg");
 }
+
+fn load(svg: &str) -> Result<rsvg::SvgHandle, LoadingError> {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(svg.as_bytes()));
+    Loader::new().read_stream(&stream, None::<&gio::File>, None::<&gio::Cancellable>)
+}
+
+#[ignore]
+#[test]
+fn too_much_text() {
+    let text = "x".repeat(1_000_000);
+    let svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg'>{}</svg>",
+        format!("<desc>{text}</desc>").repeat(201)
+    );
+
+    assert!(matches!(
+        load(&svg),
+        Err(LoadingError::LimitExceeded(
+            ImplementationLimit::TooMuchLoadedText
+        ))
+    ));
+}
