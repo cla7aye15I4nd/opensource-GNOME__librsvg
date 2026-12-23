@@ -1069,6 +1069,26 @@ impl<'i> AcquiredNodes<'i> {
             .lookup_image_resource(url, image_orientation, self.cancellable.as_ref())
     }
 
+    /// Counts a reference to an element, and checks the limit on their number.
+    ///
+    /// This is a mitigation for SVG files that try to instance a huge number of
+    /// elements via `<use>`, recursive patterns, etc.  See limits.rs for details.
+    ///
+    /// [`Self::acquire`] does this by itself.
+    pub fn count_reference(&mut self, referencing_element_name: &str) -> Result<(), AcquireError> {
+        self.num_elements_acquired += 1;
+
+        if self.num_elements_acquired > limits::MAX_REFERENCED_ELEMENTS {
+            rsvg_log!(
+                self.document.session,
+                "maximum number of referenced elements exceeded in {referencing_element_name}"
+            );
+            return Err(AcquireError::MaxReferencesExceeded);
+        }
+
+        Ok(())
+    }
+
     /// Acquires a node by its id.
     ///
     /// This is typically used during an "early resolution" stage, when XML `id`s are being
@@ -1083,17 +1103,7 @@ impl<'i> AcquiredNodes<'i> {
     ) -> Result<AcquiredNode, AcquireError> {
         let session = &self.document.session;
 
-        self.num_elements_acquired += 1;
-
-        // This is a mitigation for SVG files that try to instance a huge number of
-        // elements via <use>, recursive patterns, etc.  See limits.rs for details.
-        if self.num_elements_acquired > limits::MAX_REFERENCED_ELEMENTS {
-            rsvg_log!(
-                session,
-                "maximum number of referenced elements exceeded in {referencing_element_name}"
-            );
-            return Err(AcquireError::MaxReferencesExceeded);
-        }
+        self.count_reference(referencing_element_name)?;
 
         // FIXME: callers shouldn't have to know that get_node() can initiate a file load.
         // Maybe we should have the following stages:
