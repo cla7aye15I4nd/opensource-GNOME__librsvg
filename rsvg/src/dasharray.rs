@@ -1,5 +1,7 @@
 //! Parser for the `stroke-dasharray` property.
 
+use std::sync::Arc;
+
 use cssparser::Parser;
 
 use crate::error::*;
@@ -10,7 +12,8 @@ use crate::parsers::{Parse, optional_comma};
 pub enum Dasharray {
     #[default]
     None,
-    Array(Box<[ULength<Both>]>),
+    /// This is an `Arc` because each element's computed values have a copy of the property.
+    Array(Arc<[ULength<Both>]>),
 }
 
 impl Parse for Dasharray {
@@ -35,7 +38,7 @@ impl Parse for Dasharray {
             optional_comma(parser);
         }
 
-        Ok(Dasharray::Array(dasharray.into_boxed_slice()))
+        Ok(Dasharray::Array(dasharray.into()))
     }
 }
 
@@ -44,7 +47,7 @@ mod tests {
     use super::*;
 
     fn dasharray(l: &[ULength<Both>]) -> Dasharray {
-        Dasharray::Array(l.to_vec().into_boxed_slice())
+        Dasharray::Array(l.into())
     }
 
     #[test]
