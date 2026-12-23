@@ -56,3 +56,39 @@ fn instancing_limit1() {
 fn instancing_limit2() {
     rendering_instancing_limit("tests/fixtures/errors/bug515-pattern-billion-laughs.svg");
 }
+
+fn load(svg: &str) -> Result<rsvg::SvgHandle, LoadingError> {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(svg.as_bytes()));
+    Loader::new().read_stream(&stream, None::<&gio::File>, None::<&gio::Cancellable>)
+}
+
+fn render(svg: &str) -> Result<(), RenderingError> {
+    let handle = load(svg).unwrap();
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 10, 10).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    CairoRenderer::new(&handle).render_document(&cr, &cairo::Rectangle::new(0.0, 0.0, 10.0, 10.0))
+}
+
+// Each marker is drawn 100 times by the next one.
+#[ignore]
+#[test]
+fn nested_markers_instancing_limit() {
+    let mut svg = String::from("<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>");
+
+    for i in 0..4 {
+        svg += &format!(
+            "<marker id='m{}'><path d='M0 0{}' marker-mid='url(#m{i})'/></marker>",
+            i + 1,
+            "l1 1".repeat(101),
+        );
+    }
+
+    svg += "<path d='M0 0l1 1l1 1' marker-mid='url(#m4)'/></svg>";
+
+    assert!(matches!(
+        render(&svg),
+        Err(RenderingError::LimitExceeded(
+            ImplementationLimit::TooManyReferencedElements
+        ))
+    ));
+}

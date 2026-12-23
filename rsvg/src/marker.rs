@@ -697,6 +697,13 @@ fn emit_marker_by_node(
     spec: &MarkerSpec,
     line_width: f64,
 ) -> DrawResult {
+    // Markers can have markers themselves, so the number of instances can grow exponentially.
+    if acquired_nodes.count_reference("marker").is_err() {
+        return Err(Box::new(InternalRenderingError::LimitExceeded(
+            ImplementationLimit::TooManyReferencedElements,
+        )));
+    }
+
     match acquired_nodes.acquire_ref(marker.node_ref.as_ref().unwrap()) {
         Ok(acquired) => {
             let node = acquired.get();
