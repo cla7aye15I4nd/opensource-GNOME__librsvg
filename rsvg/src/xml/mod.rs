@@ -25,7 +25,7 @@ use crate::css::{Origin, Stylesheet};
 use crate::document::{Document, DocumentBuilder, LoadOptions, LoadingDepthLimiter};
 use crate::error::{ImplementationLimit, LoadingDepthError, LoadingError};
 use crate::io::{self, IoError};
-use crate::limits::MAX_LOADED_ELEMENTS;
+use crate::limits::{MAX_ELEMENT_NESTING_DEPTH, MAX_LOADED_ELEMENTS};
 use crate::node::{Node, NodeBorrow};
 use crate::rsvg_log;
 use crate::session::Session;
@@ -165,6 +165,11 @@ impl XmlState {
         if self.inner.borrow().num_loaded_elements > MAX_LOADED_ELEMENTS {
             self.error(LoadingError::LimitExceeded(
                 ImplementationLimit::TooManyLoadedElements,
+            ));
+            Err(())
+        } else if self.inner.borrow().context_stack.len() > MAX_ELEMENT_NESTING_DEPTH {
+            self.error(LoadingError::LimitExceeded(
+                ImplementationLimit::MaximumElementNestingDepthExceeded,
             ));
             Err(())
         } else {
