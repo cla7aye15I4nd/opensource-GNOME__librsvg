@@ -79,6 +79,7 @@ mod tests {
     t!(filters_non_invertible_paffine_svg,              "filters-non-invertible-paffine.svg");
     t!(gradient_with_empty_bbox_svg,                    "gradient-with-empty-bbox.svg");
     t!(gradient_with_no_children_svg,                   "gradient-with-no-children.svg");
+    t!(huge_pattern_svg,                                "huge-pattern.svg");
     t!(pattern_with_empty_bbox_svg,                     "pattern-with-empty-bbox.svg");
     t!(pattern_with_no_children_svg,                    "pattern-with-no-children.svg");
     t!(pixelrectangle_duplicate_crash_svg,              "PixelRectangle-duplicate-crash.svg");

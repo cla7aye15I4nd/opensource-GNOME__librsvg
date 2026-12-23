@@ -61,3 +61,9 @@ pub const MAX_LAYER_NESTING_DEPTH: u16 = 500;
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 pub const MAX_LAYER_NESTING_DEPTH: u16 = 50;
+
+/// Maximum number of pixels in the surface for a pattern's tile.
+///
+/// The size of a tile depends on the document and not on the size of the output.  Bigger
+/// tiles are rendered at a lower resolution.
+pub const MAX_PATTERN_PIXELS: f64 = 8192.0 * 8192.0;

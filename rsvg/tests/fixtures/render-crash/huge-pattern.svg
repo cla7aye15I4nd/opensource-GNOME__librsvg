@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+  <pattern id="p" width="32767" height="32767" patternUnits="userSpaceOnUse">
+    <rect width="32767" height="32767" fill="lime"/>
+  </pattern>
+  <rect width="100" height="100" fill="url(#p)"/>
+</svg>

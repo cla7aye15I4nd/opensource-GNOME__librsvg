@@ -1282,6 +1282,14 @@ impl DrawingCtx {
         let mut scwscale = (taffine.xx.powi(2) + taffine.xy.powi(2)).sqrt();
         let mut schscale = (taffine.yx.powi(2) + taffine.yy.powi(2)).sqrt();
 
+        // Render huge tiles at a lower resolution.
+        let num_pixels = pattern.width * scwscale * pattern.height * schscale;
+        if num_pixels > limits::MAX_PATTERN_PIXELS {
+            let factor = (limits::MAX_PATTERN_PIXELS / num_pixels).sqrt();
+            scwscale *= factor;
+            schscale *= factor;
+        }
+
         let pw: i32 = (pattern.width * scwscale) as i32;
         let ph: i32 = (pattern.height * schscale) as i32;
 
