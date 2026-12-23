@@ -30,6 +30,7 @@ use crate::unit_interval::UnitInterval;
 use crate::util::clamp;
 use crate::xml::Attributes;
 
+use super::check_kernel_scale;
 use super::convolve_matrix::KernelUnitLength;
 
 /// The `feDiffuseLighting` filter primitives.
@@ -486,6 +487,8 @@ macro_rules! impl_lighting_filter {
                 let mut input_surface = input_1.surface().clone();
 
                 if let Some((ox, oy)) = scale {
+                    check_kernel_scale(&input_surface, 1.0 / ox, 1.0 / oy)?;
+
                     // Scale the input surface to match kernel_unit_length.
                     let (new_surface, new_bounds) =
                         input_surface.scale(bounds, 1.0 / ox, 1.0 / oy)?;

@@ -61,3 +61,9 @@ pub const MAX_LAYER_NESTING_DEPTH: u16 = 500;
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 pub const MAX_LAYER_NESTING_DEPTH: u16 = 50;
+
+/// Maximum number of pixels in a surface that is scaled up for `kernelUnitLength`.
+///
+/// A tiny `kernelUnitLength` in a lighting or convolution filter asks for a huge intermediate
+/// surface, no matter the size of the image.
+pub const MAX_KERNEL_SCALED_PIXELS: f64 = 8192.0 * 8192.0;

@@ -12,6 +12,7 @@ use crate::element::{ElementTrait, set_attribute};
 use crate::error::{InternalRenderingError, ParseError};
 use crate::filter::UserSpaceFilter;
 use crate::length::*;
+use crate::limits;
 use crate::node::Node;
 use crate::parse_identifiers;
 use crate::parsers::{CustomIdent, Parse, ParseValue};
@@ -522,6 +523,22 @@ pub fn render(
         })
 }
 
+/// Checks the size of a surface that is to be scaled to match `kernelUnitLength`.
+///
+/// Scaling down is always allowed.
+fn check_kernel_scale(surface: &SharedImageSurface, x: f64, y: f64) -> Result<(), FilterError> {
+    let pixels = f64::from(surface.width()) * f64::from(surface.height());
+    let scaled_pixels = pixels * x * y;
+
+    if scaled_pixels > limits::MAX_KERNEL_SCALED_PIXELS.max(pixels) {
+        Err(FilterError::InvalidParameter(
+            "kernelUnitLength is too small".to_string(),
+        ))
+    } else {
+        Ok(())
+    }
+}
+
 #[rustfmt::skip]
 fn render_primitive(
     primitive: &UserSpacePrimitive,
@@ -660,5 +677,15 @@ mod tests {
                 needs_fill_paint_image: true,
             }
         );
+    }
+
+    #[test]
+    fn limits_kernel_scale() {
+        let surface = SharedImageSurface::empty(100, 100, SurfaceType::SRgb).unwrap();
+
+        assert!(check_kernel_scale(&surface, 0.5, 0.5).is_ok());
+        assert!(check_kernel_scale(&surface, 50.0, 50.0).is_ok());
+        assert!(check_kernel_scale(&surface, 200.0, 200.0).is_err());
+        assert!(check_kernel_scale(&surface, f64::INFINITY, 1.0).is_err());
     }
 }
