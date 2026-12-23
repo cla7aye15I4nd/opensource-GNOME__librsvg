@@ -56,3 +56,48 @@ fn instancing_limit1() {
 fn instancing_limit2() {
     rendering_instancing_limit("tests/fixtures/errors/bug515-pattern-billion-laughs.svg");
 }
+
+fn load(svg: &str) -> Result<rsvg::SvgHandle, LoadingError> {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(svg.as_bytes()));
+    Loader::new().read_stream(&stream, None::<&gio::File>, None::<&gio::Cancellable>)
+}
+
+fn render(svg: &str) -> Result<(), RenderingError> {
+    let handle = load(svg).unwrap();
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 10, 10).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    CairoRenderer::new(&handle).render_document(&cr, &cairo::Rectangle::new(0.0, 0.0, 10.0, 10.0))
+}
+
+fn nested_image(content: &str) -> String {
+    format!(
+        "<image width='1' height='1' href='data:image/svg+xml;base64,{}'/>",
+        glib::base64_encode(content.as_bytes())
+    )
+}
+
+// Each document is within the limit for nested layers, but all of them together are not.
+#[ignore]
+#[test]
+fn nested_images_share_layer_nesting_limit() {
+    let mut content = String::from("<rect width='1' height='1'/>");
+
+    for _ in 0..4 {
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>{}{}{}</svg>",
+            "<g opacity='.5'>".repeat(200),
+            content,
+            "</g>".repeat(200),
+        );
+        content = nested_image(&svg);
+    }
+
+    assert!(matches!(
+        render(&format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>{content}</svg>"
+        )),
+        Err(RenderingError::LimitExceeded(
+            ImplementationLimit::MaximumLayerNestingDepthExceeded
+        ))
+    ));
+}
