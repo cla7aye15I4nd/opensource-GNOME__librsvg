@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
+  <!-- drop-shadow() without a color uses the computed value of the color
+       property, which is currentColor here; it used to reach color_to_rgba()
+       unresolved and hit unimplemented!(). -->
+  <rect x="10" y="10" width="50" height="50" color="currentColor"
+        filter="drop-shadow(2px 2px)"/>
+</svg>

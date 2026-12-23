@@ -441,11 +441,13 @@ impl DropShadow {
         let dy = self.dy.map(|l| l.to_user(params)).unwrap_or(0.0);
         let std_dev = self.std_deviation.map(|l| l.to_user(params)).unwrap_or(0.0);
         let std_deviation = NumberOptionalNumber(std_dev, std_dev);
-        let color = self
-            .color
-            .as_ref()
-            .map(|c| resolve_color(c, UnitInterval::clamp(1.0), &default_color))
-            .unwrap_or(default_color);
+        // Without a color argument, drop-shadow() uses currentColor, and the
+        // computed value of the color property may itself be currentColor.
+        let color = resolve_color(
+            self.color.as_ref().unwrap_or(&Color::CurrentColor),
+            UnitInterval::clamp(1.0),
+            &default_color,
+        );
 
         let resolved_primitives = drop_shadow_primitives(dx, dy, std_deviation, color);
 
