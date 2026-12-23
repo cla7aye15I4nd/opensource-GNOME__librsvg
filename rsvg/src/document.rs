@@ -535,13 +535,33 @@ impl Document {
 /// includes.  Librsvg places a limit on the nesting depth, to catch
 /// recursively referenced files.  See the description for
 /// [`limits::MAX_FILE_LOADING_DEPTH`].
+///
+/// Also, this counts the elements that get loaded.  That number is shared with the limiters for
+/// referenced documents, so that [`limits::MAX_LOADED_ELEMENTS`] applies to all of them together.
 #[derive(Clone)]
-pub struct LoadingDepthLimiter(Cell<usize>);
+pub struct LoadingDepthLimiter {
+    depth: Cell<usize>,
+    num_loaded_elements: Rc<Cell<usize>>,
+}
 
 impl LoadingDepthLimiter {
     /// Creates a `LoadingDepthLimiter` with a starting depth of 0.
     pub fn new() -> Self {
-        Self(Cell::new(0))
+        Self {
+            depth: Cell::new(0),
+            num_loaded_elements: Rc::new(Cell::new(0)),
+        }
+    }
+
+    /// Counts a loaded element.
+    pub fn count_element(&self) {
+        self.num_loaded_elements
+            .set(self.num_loaded_elements.get() + 1);
+    }
+
+    /// Returns whether more than [`limits::MAX_LOADED_ELEMENTS`] have been loaded.
+    pub fn has_too_many_elements(&self) -> bool {
+        self.num_loaded_elements.get() > limits::MAX_LOADED_ELEMENTS
     }
 
     /// Increments the depth of loaded files.
@@ -549,22 +569,22 @@ impl LoadingDepthLimiter {
     /// Returns an error if the limit is exceeded; in this case the caller should
     /// terminate the loading process with an error as quickly as possible.
     pub fn increment(&self) -> Result<(), LoadingDepthError> {
-        let depth = self.0.get();
+        let depth = self.depth.get();
         if depth == limits::MAX_FILE_LOADING_DEPTH {
             Err(LoadingDepthError)
         } else {
-            self.0.set(depth + 1);
+            self.depth.set(depth + 1);
             Ok(())
         }
     }
 
     /// Decrements the depth of loaded files.
     pub fn decrement(&self) {
-        let depth = self.0.get();
+        let depth = self.depth.get();
         if depth == 0 {
             panic!("too many decrements in LoadingDepthLimiter");
         } else {
-            self.0.set(depth - 1);
+            self.depth.set(depth - 1);
         }
     }
 }
@@ -1359,5 +1379,19 @@ mod tests {
             .read_path("tests/fixtures/loading/non-utf8-stylesheet.svg")
             .unwrap();
         assert!(handle.document.stylesheets.is_empty());
+    }
+
+    #[test]
+    fn loading_limiter_shares_element_count() {
+        let limiter = LoadingDepthLimiter::new();
+        let nested = limiter.clone();
+
+        for _ in 0..limits::MAX_LOADED_ELEMENTS {
+            nested.count_element();
+        }
+        assert!(!limiter.has_too_many_elements());
+
+        nested.count_element();
+        assert!(limiter.has_too_many_elements());
     }
 }

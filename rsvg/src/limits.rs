@@ -26,7 +26,7 @@
 /// [billion laughs attack]: https://bitbucket.org/tiran/defusedxml
 pub const MAX_REFERENCED_ELEMENTS: usize = 500_000;
 
-/// Maximum number of elements loadable per document.
+/// Maximum number of elements loadable per document, including the documents it references.
 ///
 /// This is a mitigation for SVG files which create millions of elements
 /// in an attempt to exhaust memory.  We don't allow loading more than

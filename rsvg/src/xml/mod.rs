@@ -25,7 +25,6 @@ use crate::css::{Origin, Stylesheet};
 use crate::document::{Document, DocumentBuilder, LoadOptions, LoadingDepthLimiter};
 use crate::error::{ImplementationLimit, LoadingDepthError, LoadingError};
 use crate::io::{self, IoError};
-use crate::limits::MAX_LOADED_ELEMENTS;
 use crate::node::{Node, NodeBorrow};
 use crate::rsvg_log;
 use crate::session::Session;
@@ -97,7 +96,6 @@ macro_rules! xinclude_name {
 /// what creates normal graphical elements.
 struct XmlStateInner {
     document_builder: DocumentBuilder,
-    num_loaded_elements: usize,
     load_limiter: LoadingDepthLimiter,
     context_stack: Vec<Context>,
     current_node: Option<Node>,
@@ -140,7 +138,6 @@ impl XmlState {
         XmlState {
             inner: RefCell::new(XmlStateInner {
                 document_builder,
-                num_loaded_elements: 0,
                 load_limiter,
                 context_stack: vec![Context::Start],
                 current_node: None,
@@ -162,7 +159,7 @@ impl XmlState {
     }
 
     fn check_limits(&self) -> Result<(), ()> {
-        if self.inner.borrow().num_loaded_elements > MAX_LOADED_ELEMENTS {
+        if self.inner.borrow().load_limiter.has_too_many_elements() {
             self.error(LoadingError::LimitExceeded(
                 ImplementationLimit::TooManyLoadedElements,
             ));
@@ -181,7 +178,7 @@ impl XmlState {
             return Err(());
         }
 
-        self.inner.borrow_mut().num_loaded_elements += 1;
+        self.inner.borrow().load_limiter.count_element();
 
         let new_context = match context {
             Context::Start => self.element_creation_start_element(&name, attrs),
