@@ -19,6 +19,7 @@ use crate::util::clamp;
 use crate::xml::Attributes;
 
 use super::bounds::BoundsBuilder;
+use super::check_kernel_scale;
 use super::context::{FilterContext, FilterOutput};
 use super::{
     FilterEffect, FilterError, FilterResolveError, Input, InputRequirements, Primitive,
@@ -183,6 +184,8 @@ impl ConvolveMatrix {
             .map(|(dx, dy)| ctx.paffine().transform_distance(dx, dy));
 
         if let Some((ox, oy)) = scale {
+            check_kernel_scale(&input_surface, 1.0 / ox, 1.0 / oy)?;
+
             // Scale the input surface to match kernel_unit_length.
             let (new_surface, new_bounds) = input_surface.scale(bounds, 1.0 / ox, 1.0 / oy)?;
 
