@@ -614,6 +614,7 @@ impl<'a> CairoRenderer<'a> {
             user_language: self.user_language.clone(),
             svg_nesting: SvgNesting::Standalone,
             testing: self.is_testing,
+            num_elements_acquired: Default::default(),
         }
     }
 

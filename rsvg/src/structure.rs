@@ -842,6 +842,7 @@ mod tests {
             svg_nesting: SvgNesting::Standalone,
             measuring: false,
             testing: true,
+            num_elements_acquired: Default::default(),
         };
 
         let mut draw_ctx = DrawingCtx::new(Session::default(), &cr, &viewport, config, Vec::new());

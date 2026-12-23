@@ -56,3 +56,48 @@ fn instancing_limit1() {
 fn instancing_limit2() {
     rendering_instancing_limit("tests/fixtures/errors/bug515-pattern-billion-laughs.svg");
 }
+
+fn load(svg: &str) -> Result<rsvg::SvgHandle, LoadingError> {
+    let stream = gio::MemoryInputStream::from_bytes(&glib::Bytes::from(svg.as_bytes()));
+    Loader::new().read_stream(&stream, None::<&gio::File>, None::<&gio::Cancellable>)
+}
+
+fn render(svg: &str) -> Result<(), RenderingError> {
+    let handle = load(svg).unwrap();
+    let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, 10, 10).unwrap();
+    let cr = cairo::Context::new(&surface).unwrap();
+    CairoRenderer::new(&handle).render_document(&cr, &cairo::Rectangle::new(0.0, 0.0, 10.0, 10.0))
+}
+
+fn nested_image(content: &str) -> String {
+    format!(
+        "<image width='1' height='1' href='data:image/svg+xml;base64,{}'/>",
+        glib::base64_encode(content.as_bytes())
+    )
+}
+
+// Each document references only 110 elements, but they multiply.
+#[ignore]
+#[test]
+fn nested_images_share_instancing_limit() {
+    let mut content = String::from("<rect width='1' height='1'/>");
+
+    for _ in 0..3 {
+        let svg = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><defs><g id='a'>{content}</g>\
+             <g id='b'>{}</g></defs>{}</svg>",
+            "<use href='#a'/>".repeat(10),
+            "<use href='#b'/>".repeat(10),
+        );
+        content = nested_image(&svg);
+    }
+
+    assert!(matches!(
+        render(&format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'>{content}</svg>"
+        )),
+        Err(RenderingError::LimitExceeded(
+            ImplementationLimit::TooManyReferencedElements
+        ))
+    ));
+}
