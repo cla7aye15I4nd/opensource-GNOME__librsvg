@@ -4,7 +4,7 @@ use float_cmp::approx_eq;
 use gio::prelude::*;
 use pango::prelude::FontMapExt;
 use regex::{Captures, Regex};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::convert::TryFrom;
 use std::rc::Rc;
 use std::{borrow::Cow, sync::OnceLock};
@@ -212,6 +212,9 @@ pub struct RenderingConfiguration {
     pub svg_nesting: SvgNesting,
     pub measuring: bool,
     pub testing: bool,
+
+    /// Number of references resolved so far; see [`RenderingOptions`].
+    pub num_elements_acquired: Rc<Cell<usize>>,
 }
 
 pub struct DrawingCtx {
@@ -432,6 +435,7 @@ impl DrawingCtx {
             user_language: self.config.user_language.clone(),
             svg_nesting,
             testing: self.config.testing,
+            num_elements_acquired: self.config.num_elements_acquired.clone(),
         }
     }
 

@@ -24,7 +24,8 @@ use crate::drawing_ctx::{
     DrawingMode, RenderingConfiguration, SvgNesting, draw_tree, with_saved_cr,
 };
 use crate::error::{
-    AcquireError, InternalRenderingError, LoadingDepthError, LoadingError, NodeIdError,
+    AcquireError, ImplementationLimit, InternalRenderingError, LoadingDepthError, LoadingError,
+    NodeIdError,
 };
 use crate::io::{self, BinaryData};
 use crate::is_element_of_type;
@@ -141,6 +142,12 @@ pub struct RenderingOptions {
     pub user_language: UserLanguage,
     pub svg_nesting: SvgNesting,
     pub testing: bool,
+
+    /// Number of references resolved so far.
+    ///
+    /// This is shared with the documents referenced from `<image>` and `<feImage>` elements,
+    /// so that [`limits::MAX_REFERENCED_ELEMENTS`] applies to all of them together.
+    pub num_elements_acquired: Rc<Cell<usize>>,
 }
 
 impl RenderingOptions {
@@ -152,6 +159,7 @@ impl RenderingOptions {
             user_language: self.user_language.clone(),
             svg_nesting: self.svg_nesting,
             testing: self.testing,
+            num_elements_acquired: self.num_elements_acquired.clone(),
             measuring,
         }
     }
@@ -478,6 +486,9 @@ impl Document {
             return Ok(());
         }
 
+        // Do not count the references from measuring the element.
+        options.num_elements_acquired.set(0);
+
         // Render, transforming so element is at the new viewport's origin
 
         with_saved_cr(cr, || {
@@ -507,7 +518,8 @@ impl Document {
     ) -> Result<BoundingBox, Box<InternalRenderingError>> {
         self.ensure_is_cascaded();
 
-        let cancellable = config.cancellable.clone();
+        let mut acquired_nodes = AcquiredNodes::new(self, config.cancellable.clone());
+        acquired_nodes.num_elements_acquired = config.num_elements_acquired.clone();
 
         draw_tree(
             self.session.clone(),
@@ -515,7 +527,7 @@ impl Document {
             cr,
             viewport_rect,
             config,
-            &mut AcquiredNodes::new(self, cancellable),
+            &mut acquired_nodes,
         )
         .map(|boxed_bbox| *boxed_bbox)
     }
@@ -1043,7 +1055,7 @@ impl AcquiredNode {
 /// [lol]: https://bitbucket.org/tiran/defusedxml
 pub struct AcquiredNodes<'i> {
     document: &'i Document,
-    num_elements_acquired: usize,
+    num_elements_acquired: Rc<Cell<usize>>,
     node_stack: Rc<RefCell<NodeStack>>,
     nodes_with_cycles: Vec<Node>,
     cancellable: Option<gio::Cancellable>,
@@ -1053,7 +1065,7 @@ impl<'i> AcquiredNodes<'i> {
     pub fn new(document: &Document, cancellable: Option<gio::Cancellable>) -> AcquiredNodes<'_> {
         AcquiredNodes {
             document,
-            num_elements_acquired: 0,
+            num_elements_acquired: Rc::new(Cell::new(0)),
             node_stack: Rc::new(RefCell::new(NodeStack::new())),
             nodes_with_cycles: Vec::new(),
             cancellable,
@@ -1065,8 +1077,31 @@ impl<'i> AcquiredNodes<'i> {
         url: &str,
         image_orientation: ImageOrientation,
     ) -> Result<Resource, LoadingError> {
+        self.count_reference("image").map_err(|_| {
+            LoadingError::LimitExceeded(ImplementationLimit::TooManyReferencedElements)
+        })?;
+
         self.document
             .lookup_image_resource(url, image_orientation, self.cancellable.as_ref())
+    }
+
+    /// Counts a reference to an element, and checks the limit on their number.
+    ///
+    /// This is a mitigation for SVG files that try to instance a huge number of
+    /// elements via `<use>`, recursive patterns, etc.  See limits.rs for details.
+    fn count_reference(&self, referencing_element_name: &str) -> Result<(), AcquireError> {
+        let num_elements = self.num_elements_acquired.get() + 1;
+        self.num_elements_acquired.set(num_elements);
+
+        if num_elements > limits::MAX_REFERENCED_ELEMENTS {
+            rsvg_log!(
+                self.document.session,
+                "maximum number of referenced elements exceeded in {referencing_element_name}"
+            );
+            return Err(AcquireError::MaxReferencesExceeded);
+        }
+
+        Ok(())
     }
 
     /// Acquires a node by its id.
@@ -1083,17 +1118,7 @@ impl<'i> AcquiredNodes<'i> {
     ) -> Result<AcquiredNode, AcquireError> {
         let session = &self.document.session;
 
-        self.num_elements_acquired += 1;
-
-        // This is a mitigation for SVG files that try to instance a huge number of
-        // elements via <use>, recursive patterns, etc.  See limits.rs for details.
-        if self.num_elements_acquired > limits::MAX_REFERENCED_ELEMENTS {
-            rsvg_log!(
-                session,
-                "maximum number of referenced elements exceeded in {referencing_element_name}"
-            );
-            return Err(AcquireError::MaxReferencesExceeded);
-        }
+        self.count_reference(referencing_element_name)?;
 
         // FIXME: callers shouldn't have to know that get_node() can initiate a file load.
         // Maybe we should have the following stages:
