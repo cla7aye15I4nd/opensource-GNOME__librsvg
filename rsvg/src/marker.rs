@@ -642,50 +642,64 @@ impl From<&Path> for Segments {
 // segment's start and end points to align with the positive x-axis
 // in user space.
 impl Segments {
-    fn find_incoming_angle_backwards(&self, start_index: usize) -> Option<Angle> {
-        // "go backwards ... within the current subpath until ... segment which has directionality
-        // at its end point"
-        for segment in self[..=start_index].iter().rev() {
-            match *segment {
-                Segment::Degenerate { .. } => {
-                    return None; // reached the beginning of the subpath as we ran into a standalone point
+    /// For each segment, computes the angle found by going backwards from its end point.
+    ///
+    /// This does a single pass; searching again from each segment would take quadratic time
+    /// if there are many zero-length segments.
+    fn incoming_angles(&self) -> Vec<Option<Angle>> {
+        let mut last_angle = None;
+
+        self.iter()
+            .map(|segment| {
+                match *segment {
+                    // "go backwards ... within the current subpath until ... segment which has
+                    // directionality at its end point"
+                    //
+                    // A standalone point means that we reached the beginning of the subpath.
+                    Segment::Degenerate { .. } => last_angle = None,
+
+                    Segment::LineOrCurve { .. } => {
+                        if let Some((_, _, v2x, v2y)) = segment.get_directionalities() {
+                            last_angle = Some(Angle::from_vector(v2x, v2y));
+                        }
+                    }
                 }
 
-                Segment::LineOrCurve { .. } => match segment.get_directionalities() {
-                    Some((_, _, v2x, v2y)) => {
-                        return Some(Angle::from_vector(v2x, v2y));
-                    }
-                    None => {
-                        continue;
-                    }
-                },
-            }
-        }
-
-        None
+                last_angle
+            })
+            .collect()
     }
 
-    fn find_outgoing_angle_forwards(&self, start_index: usize) -> Option<Angle> {
-        // "go forwards ... within the current subpath until ... segment which has directionality at
-        // its start point"
-        for segment in &self[start_index..] {
-            match *segment {
-                Segment::Degenerate { .. } => {
-                    return None; // reached the end of a subpath as we ran into a standalone point
+    /// For each segment, computes the angle found by going forwards from its start point.
+    ///
+    /// See [`Self::incoming_angles`].
+    fn outgoing_angles(&self) -> Vec<Option<Angle>> {
+        let mut next_angle = None;
+
+        let mut angles: Vec<_> = self
+            .iter()
+            .rev()
+            .map(|segment| {
+                match *segment {
+                    // "go forwards ... within the current subpath until ... segment which has
+                    // directionality at its start point"
+                    //
+                    // A standalone point means that we reached the end of the subpath.
+                    Segment::Degenerate { .. } => next_angle = None,
+
+                    Segment::LineOrCurve { .. } => {
+                        if let Some((v1x, v1y, _, _)) = segment.get_directionalities() {
+                            next_angle = Some(Angle::from_vector(v1x, v1y));
+                        }
+                    }
                 }
 
-                Segment::LineOrCurve { .. } => match segment.get_directionalities() {
-                    Some((v1x, v1y, _, _)) => {
-                        return Some(Angle::from_vector(v1x, v1y));
-                    }
-                    None => {
-                        continue;
-                    }
-                },
-            }
-        }
+                next_angle
+            })
+            .collect();
 
-        None
+        angles.reverse();
+        angles
     }
 }
 
@@ -802,6 +816,9 @@ fn emit_markers_for_path(path: &Path) -> Vec<MarkerSpec> {
     // Convert the path to a list of segments and bare points
     let segments = Segments::from(path);
 
+    let incoming_angles = segments.incoming_angles();
+    let outgoing_angles = segments.outgoing_angles();
+
     let mut subpath_state = SubpathState::NoSubpath;
 
     for (i, segment) in segments.iter().enumerate() {
@@ -811,9 +828,7 @@ fn emit_markers_for_path(path: &Path) -> Vec<MarkerSpec> {
                     assert!(i > 0);
 
                     // Got a lone point after a subpath; render the subpath's end marker first
-                    let angle = segments
-                        .find_incoming_angle_backwards(i - 1)
-                        .unwrap_or_else(|| Angle::new(0.0));
+                    let angle = incoming_angles[i - 1].unwrap_or_else(|| Angle::new(0.0));
                     specs.push(emit_marker(
                         &segments[i - 1],
                         MarkerEndpoint::End,
@@ -837,9 +852,7 @@ fn emit_markers_for_path(path: &Path) -> Vec<MarkerSpec> {
                 // Not a degenerate segment
                 match subpath_state {
                     SubpathState::NoSubpath => {
-                        let angle = segments
-                            .find_outgoing_angle_forwards(i)
-                            .unwrap_or_else(|| Angle::new(0.0));
+                        let angle = outgoing_angles[i].unwrap_or_else(|| Angle::new(0.0));
                         specs.push(emit_marker(
                             segment,
                             MarkerEndpoint::Start,
@@ -853,8 +866,8 @@ fn emit_markers_for_path(path: &Path) -> Vec<MarkerSpec> {
                     SubpathState::InSubpath => {
                         assert!(i > 0);
 
-                        let incoming = segments.find_incoming_angle_backwards(i - 1);
-                        let outgoing = segments.find_outgoing_angle_forwards(i);
+                        let incoming = incoming_angles[i - 1];
+                        let outgoing = outgoing_angles[i];
 
                         let angle = match (incoming, outgoing) {
                             (Some(incoming), Some(outgoing)) => incoming.bisect(outgoing),
@@ -888,15 +901,11 @@ fn emit_markers_for_path(path: &Path) -> Vec<MarkerSpec> {
     if !segments.is_empty() {
         let segment = &segments[segments.len() - 1];
         if let Segment::LineOrCurve { .. } = *segment {
-            let incoming = segments
-                .find_incoming_angle_backwards(segments.len() - 1)
-                .unwrap_or_else(|| Angle::new(0.0));
+            let incoming = incoming_angles[segments.len() - 1].unwrap_or_else(|| Angle::new(0.0));
 
             let angle = {
                 if let PathCommand::ClosePath = path.iter().nth(segments.len()).unwrap() {
-                    let outgoing = segments
-                        .find_outgoing_angle_forwards(0)
-                        .unwrap_or_else(|| Angle::new(0.0));
+                    let outgoing = outgoing_angles[0].unwrap_or_else(|| Angle::new(0.0));
                     incoming.bisect(outgoing)
                 } else {
                     incoming
@@ -1435,6 +1444,25 @@ mod marker_tests {
                     angle: Angle::from_degrees(315.0)
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn bug_1250_zero_length_segments_use_nearest_angle() {
+        let mut builder = PathBuilder::default();
+        builder
+            .parse("M 0,0 l 0,0 h 10 l 0,0 l 0,0 v 10 l 0,0")
+            .unwrap();
+
+        let specs = emit_markers_for_path(&builder.into_path());
+        let angles: Vec<Angle> = specs.iter().map(|spec| spec.angle).collect();
+
+        let right = Angle::from_vector(1.0, 0.0);
+        let diagonal = Angle::from_vector(1.0, 1.0);
+        let down = Angle::from_vector(0.0, 1.0);
+        assert_eq!(
+            angles,
+            vec![right, right, diagonal, diagonal, diagonal, down, down]
         );
     }
 }
