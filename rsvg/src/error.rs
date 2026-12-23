@@ -539,6 +539,12 @@ pub enum ImplementationLimit {
     /// CSS includes, etc., and also to deal with files that recursively reference
     /// themselves.
     MaximumFileNestingDepthExceeded,
+
+    /// Document exceeded the maximum size of text and attribute values that can be loaded.
+    ///
+    /// This is a mitigation for small files which expand to a huge document, for example
+    /// through compression or XML entities.
+    TooMuchLoadedText,
 }
 
 impl error::Error for LoadingError {}
@@ -616,6 +622,12 @@ impl fmt::Display for ImplementationLimit {
                 f,
                 "maximum depth of {} nested files exceeded when loading",
                 limits::MAX_FILE_LOADING_DEPTH,
+            ),
+
+            ImplementationLimit::TooMuchLoadedText => write!(
+                f,
+                "cannot load more than {} bytes of text and attributes",
+                limits::MAX_LOADED_TEXT_BYTES,
             ),
         }
     }

@@ -61,3 +61,12 @@ pub const MAX_LAYER_NESTING_DEPTH: u16 = 500;
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 pub const MAX_LAYER_NESTING_DEPTH: u16 = 50;
+
+/// Maximum number of bytes of text and attribute values loadable per document.
+///
+/// This is a mitigation for small files which expand to a huge document, either because they
+/// are compressed, or because they use XML entities in files loaded through XInclude; libxml2
+/// limits the expansion of entities only per file.
+///
+/// The limit does not apply if the document is loaded with unlimited size.
+pub const MAX_LOADED_TEXT_BYTES: usize = 200_000_000;
