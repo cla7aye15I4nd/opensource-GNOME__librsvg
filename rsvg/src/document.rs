@@ -141,6 +141,12 @@ pub struct RenderingOptions {
     pub user_language: UserLanguage,
     pub svg_nesting: SvgNesting,
     pub testing: bool,
+
+    /// Depth of nested layers at which the document gets rendered.
+    ///
+    /// This is nonzero for documents referenced from an `<image>` or `<feImage>` element, so
+    /// that the limit for nested layers applies to all the nested documents together.
+    pub recursion_depth: u16,
 }
 
 impl RenderingOptions {
@@ -152,6 +158,7 @@ impl RenderingOptions {
             user_language: self.user_language.clone(),
             svg_nesting: self.svg_nesting,
             testing: self.testing,
+            recursion_depth: self.recursion_depth,
             measuring,
         }
     }

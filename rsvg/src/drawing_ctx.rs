@@ -212,6 +212,9 @@ pub struct RenderingConfiguration {
     pub svg_nesting: SvgNesting,
     pub measuring: bool,
     pub testing: bool,
+
+    /// Initial depth of nested layers; see [`RenderingOptions`].
+    pub recursion_depth: u16,
 }
 
 pub struct DrawingCtx {
@@ -360,6 +363,7 @@ impl DrawingCtx {
         drawsub_stack: Vec<Node>,
     ) -> DrawingCtx {
         let stack_variable: u8 = 42;
+        let recursion_depth = config.recursion_depth;
 
         DrawingCtx {
             session,
@@ -368,7 +372,7 @@ impl DrawingCtx {
             cr: cr.clone(),
             drawsub_stack,
             config,
-            recursion_depth: 0,
+            recursion_depth,
 
             // We store this pointer to pinpoint the stack depth at this point in the program.
             // Later, in the print_stack_depth() function, we'll use it to subtract from the
@@ -432,6 +436,7 @@ impl DrawingCtx {
             user_language: self.config.user_language.clone(),
             svg_nesting,
             testing: self.config.testing,
+            recursion_depth: self.recursion_depth,
         }
     }
 
